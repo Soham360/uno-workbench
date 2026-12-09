@@ -1,25 +1,14 @@
 # Uno Workbench
 
-Uno Workbench is a static 3D electronics simulator for Arduino-style sketches. Open `index.html` with `boards.js` beside it, or use [the GitHub Pages site](https://soham360.github.io/uno-workbench/).
+A standalone 3D electronics workbench for experimenting with Arduino-style sketches. Open `index.html` in a modern browser. No installation, build step, network access, or external scripts are required.
 
-## Boards
-
-| Family | Models |
-| --- | --- |
-| Arduino | Uno R3 (DIP), Uno R4 Minima, Uno R4 WiFi, Mega 2560 Rev3, Leonardo, Nano, Nano Every, Micro |
-| Raspberry Pi | Pico, Pico W |
-| Espressif | ESP32-DevKitC V4 (ESP32-WROOM-32), ESP32-S3-DevKitC-1 v1.1 (ESP32-S3-WROOM-1 N8) |
-
-The 3D models use the published PCB footprints and header layouts, with simplified geometry for the connectors and surface components. Board dimensions, port labels, and component placement are based on [Arduino's hardware documentation](https://docs.arduino.cc/hardware/), the [Raspberry Pi Pico-series documentation](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html), and Espressif's [ESP32-DevKitC V4](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html) and [ESP32-S3-DevKitC-1 v1.1](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html) guides.
-
-## Controls
-
-- Use **Add board** to place a board and **Sketch target** beside the editor to choose which board runs your sketch.
-- Drag a part to move it. Drag the background to orbit, Shift-drag to pan, and scroll to zoom. Use **Top** to line up connections. Select a part to rotate, delete, or inspect it.
-- Use **Add wire** (W), then click two pins or breadboard holes. Hover to identify a pin. Terminals with the same signal on one board share an electrical connection.
-- Select a resistor to edit its resistance, a pushbutton to press it, or a potentiometer to move the wiper.
-- **Run sketch** starts the included Uno R3 Blink circuit. Load an example from the editor after choosing the target board. For the two Espressif boards, the Blink and Pushbutton examples use an external LED on GPIO 4.
+- Start with **Run sketch** to blink the onboard and wired LEDs.
+- Add an Uno R3, Nano, Mega 2560, Leonardo, ESP32 DevKit, or Raspberry Pi Pico with **Add board**. Select the board that runs the sketch beside the editor.
+- Drag a component to move it in the plane. Drag the background or right-drag to orbit, scroll to zoom, and use **Top** to line up connections. Select a part and use **Rotate** or **Delete** to edit it.
+- Use **Add wire** (W), then click two pins or breadboard holes. Hover over an endpoint to see its label. The breadboard has independent five-hole strips on each side of its center gap and four continuous rails.
+- Select a resistor to change its resistance, a pushbutton to press or release it, or a potentiometer to adjust its wiper. Drag the part over free breadboard holes and release to plug in its leads. The preview marks each socket. Drag the part away to unplug it. A pushbutton has two permanently connected pins per side and bridges the two sides when pressed.
+- Load example sketches from the editor. The pushbutton and potentiometer examples describe their wiring in comments.
 
 ## Simulation scope
 
-The interpreter runs a subset of Arduino-style C++ on one target at a time. It supports basic GPIO, PWM duty, analog reads, delays, and serial output with simplified electrical behavior and timing. The Wi-Fi modules, addressable LEDs, Uno R4 WiFi LED matrix, and extra peripheral connectors appear in the models. Native firmware, Wi-Fi, I²C, SPI, and board-specific driver libraries are outside the simulation.
+The built-in interpreter supports a subset of Arduino-style C++ with functions, variables, arithmetic, conditionals, loops, GPIO, PWM duty, analog input, delays, and serial output. It runs one sketch at a time and uses simplified pin layouts, timing, and circuit behavior. It does not compile native board firmware, support Arduino libraries or peripherals such as Wi-Fi and I²C, or model reactive components and transients. The DC solver models resistor networks, 10 kΩ potentiometers, LEDs, switches, and pull-ups. PWM is represented as an average output voltage. For ESP32 and Pico, the runtime uses the same Arduino-style API as the AVR boards.
