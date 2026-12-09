@@ -234,7 +234,8 @@ function drawWire(a,b,color,preview=false){
 const repaint=()=>{if(!frame)frame=requestAnimationFrame(draw);};
 new ResizeObserver(()=>{
   const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2);
-  width=r.width;height=r.height;canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);repaint();
+  const first=width===0;
+  width=r.width;height=r.height;canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(first)fitCircuit();repaint();
 }).observe(canvas);
 const portKey = (p,signal)=>p.id+':'+signal;
 function level(p,signal){return pinLevels.get(portKey(p,signal));}
@@ -353,14 +354,26 @@ function createPart(type){
   });
   const slots=[[0,0],[-2,3],[2,3],[-2,-3],[2,-3],[-5,0],[5,0],[0,5],[0,-5]];
   for (let z=-14;z<=14;z+=2) for (let x=-14;x<=14;x+=2) slots.push([x,z]);
+  slots.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
   const [x,z]=slots.find(pt=>free(...pt))??[0,0];
   const part=add(type,x,z);
   select(part);refreshTargets();changed();
-  const at=project([x,0,z]);
-  if(at.x-w*scale()/2<0||at.x+w*scale()/2>width||at.y-h*scale()/2<45||at.y+h*scale()/2>height-48){
-    centerX=x;centerZ=z;
-    zoom=Math.min(zoom,1.35,width/(w*scale()/zoom+24),height/(h*scale()/zoom+90));
-  }
+  if (bounds([part]).some(({x,y})=>x<16||x>width-16||y<50||y>height-52)) fitCircuit();
+}
+function bounds(items){
+  return items.flatMap(p=>{
+    const [w,h]=footprint(p.type), height=p.profile?1.18:.66;
+    return [-1,1].flatMap(x=>[-1,1].flatMap(z=>[0,height].map(y=>project(world(p,x*w/2,y,z*h/2)))));
+  });
+}
+function fitCircuit(){
+  if(!parts.length||!width||!height)return;
+  const points=bounds(parts);
+  const left=Math.min(...points.map(p=>p.x)), right=Math.max(...points.map(p=>p.x));
+  const top=Math.min(...points.map(p=>p.y)), bottom=Math.max(...points.map(p=>p.y));
+  [centerX,centerZ]=unproject((left+right)/2,(top+bottom)/2);
+  zoom=clamp(zoom*Math.min((width-36)/Math.max(1,right-left),(height-124)/Math.max(1,bottom-top),1),.29,3.8);
+  repaint();
 }
 function removeSelected(){
   if(!selected)return;
@@ -370,7 +383,7 @@ function removeSelected(){
   setWiring(false);select(null);refreshTargets();changed();
 }
 function rotate(){if(selected){selected.r+=Math.PI/4;repaint();}}
-function resetCamera(){yaw=.18;tilt=.76;zoom=1;centerX=0;centerZ=0;repaint();}
+function resetCamera(){yaw=.18;tilt=.76;zoom=1;centerX=0;centerZ=0;fitCircuit();repaint();}
 function coords(e){const b=canvas.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top];}
 function nearest(x,y){
   let best=null,dist=12;
@@ -423,7 +436,7 @@ canvas.addEventListener('pointermove',e=>{
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,()=>{drag=null;});
 canvas.addEventListener('pointerleave',()=>{hover=null;repaint();});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.46,3.8);repaint();},{passive:false});
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.29,3.8);repaint();},{passive:false});
 document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>createPart(b.dataset.add));
 $('board').onchange=e=>{if(e.target.value)createPart(e.target.value);e.target.value='';};
 $('target').onchange=e=>{stop();target=parts.find(p=>p.id===Number(e.target.value));};

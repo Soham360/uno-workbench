@@ -216,12 +216,17 @@ function buildBoard(p) {
     }
   }
 
+  const showPortFront = Math.sin(yaw+p.r)<0;
   const port = (x,z,w,d,h) => {
-    block(x,z,w,d,.40,silver);
-    block(x,z,w,d,.40,silver,top+(h-.40)/10);
-    for (const side of [-1,1]) block(x,z+side*(d-.48)/2,w,.48,h,silver);
-    block(x+.52,z,w-.95,d-1.03,h-.8,'#20272b',top+.04);
-    block(x-w/2+.56,z,.95,d*.57,.52,'#e1dfd2',top+h*.036);
+    block(x,z,w,d,h,silver);
+    if (!showPortFront) return;
+    const front = mmX(x-w/2)-.001;
+    const opening = (at,lo,hi,half,color)=>face(p,[
+      [at,top+lo/10,mmZ(z-half)],[at,top+lo/10,mmZ(z+half)],
+      [at,top+hi/10,mmZ(z+half)],[at,top+hi/10,mmZ(z-half)]
+    ],color);
+    opening(front,.42,h-.42,d/2-.45,'#192024');
+    opening(front-.002,h*.36,h*.36+.5,d*.28,'#d9d9cd');
   };
   const markings = [];
   for (const [kind,x,z,w,d,pins,name] of profile.parts) {
@@ -232,6 +237,7 @@ function buildBoard(p) {
       case 'usbC': port(x,z,7.25,8.9,3.2); break;
       case 'jack': {
         block(x,z,13.2,9.1,10,'#23272b');
+        if (!showPortFront) break;
         const front = mmX(x-6.61);
         for (const [r,color] of [[3.3,'#40454a'],[2.65,'#080c0e'],[.68,silver]]) {
           face(p,range(18).map(i=>{
@@ -310,7 +316,7 @@ function buildBoard(p) {
   paintFaces();
 
   const title = {
-    'Uno R3':[43,18], 'Uno R4 Minima':[47,16], 'Uno R4 WiFi':[47,18],
+    'Uno R3':[43,18], 'Uno R4 Minima':[47,16], 'Uno R4 WiFi':[40,19],
     'Mega 2560 Rev3':[74,13], 'Leonardo':[47,16], Nano:[32,13.5],
     'Nano Every':[22,13.4], Micro:[26,13.3], 'Raspberry Pi Pico':[36,15.8],
     'Raspberry Pi Pico W':[14,14], 'ESP32-DevKitC V4':[17,24], 'ESP32-S3-DevKitC-1 v1.1':[21,4.5]
