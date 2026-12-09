@@ -33,7 +33,7 @@ main{display:grid;grid-template-columns:176px minmax(350px,1fr) minmax(300px,33%
 <section class="stage" aria-label="3D circuit viewport">
 <canvas id="scene" aria-label="3D circuit. Drag parts to move them, drag the background to orbit, scroll to zoom."></canvas>
 <div class="stage-top"><span class="chip">3D workbench</span><div class="spacer"></div><button id="rotate" disabled>Rotate · R</button><button id="remove" disabled>Delete</button><button id="top">Top</button><button id="view" aria-label="Reset camera">Reset view</button></div>
-<div class="stage-bottom"><div class="chip" id="hint" aria-live="polite">Drag parts to move · Drag background to orbit · Scroll to zoom</div></div>
+<div class="stage-bottom"><div class="chip" id="hint" aria-live="polite">Drag parts into breadboard holes · Shift-drag to pan · Scroll to zoom</div></div>
 </section>
 <section class="editor" aria-label="Sketch and serial monitor">
 <div class="bar"><strong>sketch.ino</strong><select id="target" aria-label="Sketch target"></select><select id="example" aria-label="Load example"><option value="">Load example…</option><option value="blink">Blink</option><option value="button">Pushbutton</option><option value="analog">Potentiometer</option></select></div>
@@ -42,33 +42,28 @@ main{display:grid;grid-template-columns:176px minmax(350px,1fr) minmax(300px,33%
 <div class="console"><div class="bar"><strong>Serial monitor</strong><span class="status" id="status" role="status">Ready</span><button id="clear" aria-label="Clear serial monitor">Clear</button></div><pre id="log"></pre></div>
 </section>
 </main>
+<script src="boards.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const range = (n, start=0) => Array.from({length:n},(_,i)=>i+start);
-const uno = {d:range(14), a:6, pwm:[3,5,6,9,10,11], led:13, v:5, w:5.3, h:4, color:'#117985'};
-const boards = {
-  'Uno R3': uno,
-  'Nano': {...uno,w:3.6,h:1.9,color:'#225b99',a:8},
-  'Mega 2560': {...uno,d:range(54),a:16,pwm:range(14,2),w:9.5,h:4.8,color:'#1b7283'},
-  'Leonardo': {...uno,d:range(14),a:6,pwm:[3,5,6,9,10,11,13],color:'#207e91'},
-  'ESP32 DevKit': {d:[0,2,4,5,12,13,14,15,16,17,18,19,21,22,23,25,26,27,32,33,34,35,36,39],a:[36,39,34,35,32,33,25,26,27,14,12,13,4,0,2,15],pwm:[0,2,4,5,12,13,14,15,16,17,18,19,21,22,23,25,26,27,32,33],led:2,v:3.3,w:6.1,h:2.6,color:'#293d48',max:4095,inputOnly:[34,35,36,39]},
-  'Raspberry Pi Pico': {d:[...range(23),26,27,28],a:[26,27,28],pwm:range(29),led:25,v:3.3,w:6.4,h:2.65,color:'#287354',max:1023}
-};
-for(const name of Object.keys(boards)) $('board').add(new Option(name,name));
+const boards = boardProfiles;
+const boardMenu = $('board');
+for (const family of new Set(Object.values(boards).map(profile=>profile.family))) {
+  const group = document.createElement('optgroup');
+  group.label = family;
+  for (const [name, profile] of Object.entries(boards)) {
+    if (profile.family === family) group.append(new Option(name, name));
+  }
+  boardMenu.append(group);
+}
 const parts = [], wires = [], pinLevels = new Map(), pinModes = new Map();
 let nextId=1, selected=null, target=null, wired=false, origin=null, hover=null, drag=null, work=null;
 const canvas=$('scene'), ctx=canvas.getContext('2d');
-let width=0,height=0, yaw=.18, tilt=.76, zoom=1, frame=0, faces=[], hits=[], pins=[];
+let width=0,height=0, yaw=.18, tilt=.76, zoom=1, centerX=0, centerZ=0, frame=0, faces=[], hits=[], pins=[];
 const mint='#80edcd';
 const clamp = (n,a,b)=>Math.max(a,Math.min(b,n));
 const num = x => Number(x)||0;
-const pinsFor = profile => {
-  const analog = Array.isArray(profile.a) ? [] : range(profile.a).map(i=>'A'+i);
-  const digital = profile.d.map(String);
-  const split = Math.ceil(digital.length/2);
-  return [[...digital.slice(0,split),...analog.slice(0,Math.ceil(analog.length/2))], [...digital.slice(split),...analog.slice(Math.ceil(analog.length/2)),profile.v===5?'5V':'3V3','GND']];
-};
 const pitch=.39;
 const terminalRows=[-5.5,-4.5,-3.5,-2.5,-1.5,1.5,2.5,3.5,4.5,5.5];
 const railRows=[-7.5,-6.5,6.5,7.5];
@@ -78,8 +73,15 @@ function add(type,x,z) {
   const p={id,type,profile,x:x ?? ((id%4)-1.5)*2,z:z ?? (id%2?3:-3),r:0,pins:[],value:type==='Resistor'?220:50,down:false};
   const pin=(name,x,z,y,net=name)=>p.pins.push({p,name,x,z,y,net,key:id+':'+name});
   if(profile){
-    const rows=pinsFor(profile);
-    rows.forEach((row,j)=>row.forEach((name,i)=>pin(name,-profile.w/2+.35+i*(profile.w-.7)/Math.max(1,row.length-1),(j-.5)*(profile.h-.55),.41)));
+    const [width, depth] = profile.size;
+    for (const {style, pins} of profile.headers) {
+      for (const {label, signal, x, z} of pins) {
+        p.pins.push({
+          p, name:label, net:signal==='NC'?'NC_'+p.pins.length:signal, key:id+':terminal:'+p.pins.length, style,
+          x:(x-width/2)/10, z:(z-depth/2)/10, y:pinHeight[style]
+        });
+      }
+    }
   }else if(type==='Breadboard'){
     for(let i=0;i<17;i++){
       const x=(i-8)*pitch;
@@ -101,13 +103,14 @@ function add(type,x,z) {
 }
 function scale(){return Math.min(width/14,height/11)*zoom;}
 function project([x,y,z]){
+  x-=centerX; z-=centerZ;
   const c=Math.cos(yaw),s=Math.sin(yaw),a=x*c-z*s,b=x*s+z*c,k=scale();
   return {x:width/2+a*k,y:height*.50+(b*Math.sin(tilt)-y*Math.cos(tilt))*k,depth:b*Math.cos(tilt)+y*Math.sin(tilt)};
 }
 function unproject(x,y,elevation=0){
   y+=elevation*Math.cos(tilt)*scale();
   const a=(x-width/2)/scale(),b=(y-height*.50)/(scale()*Math.sin(tilt));
-  return [a*Math.cos(yaw)+b*Math.sin(yaw),-a*Math.sin(yaw)+b*Math.cos(yaw)];
+  return [centerX+a*Math.cos(yaw)+b*Math.sin(yaw),centerZ-a*Math.sin(yaw)+b*Math.cos(yaw)];
 }
 function world(p,x,y,z){const c=Math.cos(p.r),s=Math.sin(p.r);return [p.x+x*c-z*s,y+(p.mount?.holes[0].y??0),p.z+x*s+z*c];}
 function mountingAt(p,x,z,angle=p.r){
@@ -141,18 +144,38 @@ function moveBreadboard(board,dx,dz,dr=0){
   }
   board.x+=dx;board.z+=dz;board.r+=dr;
 }
-function polygon(points,fill,stroke){
-  ctx.beginPath(); points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();
-  if(fill){ctx.fillStyle=fill;ctx.fill();}
+function polygon(points,fill,stroke,holes=[]){
+  ctx.beginPath();
+  for (const loop of [points,...holes]) {
+    loop.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+    ctx.closePath();
+  }
+  if(fill){ctx.fillStyle=fill;ctx.fill('evenodd');}
   if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke();}
 }
 function shade(hex,m){
   const n=parseInt(hex.slice(1),16);
   return 'rgb('+[n>>16,(n>>8)&255,n&255].map(v=>Math.min(255,Math.round(v*m))).join(',')+')';
 }
-function face(p,points,fill,stroke){
-  const q=points.map(v=>project(world(p,...v)));
-  faces.push({q,depth:q.reduce((a,b)=>a+b.depth,0)/q.length,fill,stroke});
+function face(p,points,fill,stroke,holes=[]){
+  const projectPoint = v=>project(world(p,...v));
+  const q=points.map(projectPoint);
+  faces.push({q,depth:q.reduce((a,b)=>a+b.depth,0)/q.length,fill,stroke,holes:holes.map(loop=>loop.map(projectPoint))});
+}
+function paintFaces() {
+  faces.sort((a,b)=>a.depth-b.depth).forEach(f=>polygon(f.q,f.fill,f.stroke,f.holes));
+  faces=[];
+}
+function boardText(p,text,x,y,z,size,color){
+  const a=project(world(p,x,y,z)), b=project(world(p,x+size,y,z)), c=project(world(p,x,y,z+size));
+  ctx.save();
+  ctx.transform(b.x-a.x,b.y-a.y,c.x-a.x,c.y-a.y,a.x,a.y);
+  ctx.fillStyle=color;
+  ctx.font='600 1px ui-monospace, monospace';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillText(text,0,0);
+  ctx.restore();
 }
 function box(p,x,y,z,w,h,d,color){
   const a=x-w/2,b=x+w/2,c=z-d/2,e=z+d/2,t=y+h;
@@ -170,14 +193,8 @@ function label(text,x,y,color,size=10,align='center'){ctx.fillStyle=color;ctx.fo
 function build(p){
   let w,h,y;
   if(p.profile){
-    ({w,h}=p.profile); y=.17;
-    box(p,0,0,0,w,y,h,p.profile.color);
-    box(p,0,y,0,w*.32,.23,h*.34,'#20262d');
-    for(let i=0;i<8;i++)for(const sign of [-1,1])box(p,(i-3.5)*w*.036,y,sign*h*.18,w*.016,.05,h*.095,'#a9adb0');
-    box(p,-w/2+.17,y,0,.78,.43,.84,'#a9b9bf');
-    box(p,w*.31,y,-h*.10,.40,.12,.32,'#dbd3a6');
-    for(const sign of [-1,1])box(p,0,y,sign*(h-.55)/2,w-.24,.21,.31,'#151e23');
-    for(const x of [-w/2+.22,w/2-.22]) cylinder(p,x,y,.30,.10,.015,'#bbd3d1');
+    ({w,h}=p.profile); y=.99;
+    buildBoard(p);
   }else if(p.type==='Breadboard'){
     w=7;h=6.22;y=.22;
     box(p,0,0,0,w,y,h,'#d8d9cf');
@@ -220,19 +237,18 @@ function draw(){
       polygon([[-w/2-.13,0,-h/2-.13],[w/2+.13,0,-h/2-.13],[w/2+.13,0,h/2+.13],[-w/2-.13,0,h/2+.13]].map(v=>project(world(p,...v))),'#80edcd23',mint);
     }
     faces=[]; build(p);
-    faces.sort((a,b)=>a.depth-b.depth).forEach(f=>polygon(f.q,f.fill,f.stroke));
-    if(p.profile){
-      const at=project(world(p,0,.26,p.profile.h*.30));
-      label(p.type,at.x,at.y,'#f5fff9',clamp(scale()*.26,9,16));
-      const led=project(world(p,p.profile.w*.35,.28,p.profile.h*.17));
-      dot(led,3.5,(level(p,String(p.profile.led))||0)>0?'#ffdc76':'#64754c');
-      dot(project(world(p,p.profile.w*.41,.28,p.profile.h*.17)),2.5,'#83edab');
-    }
+    paintFaces();
     for(const pin of p.pins){
       const at=project(world(p,pin.x,pin.y,pin.z));
       pins.push({pin,...at});
-      dot(at,p.type==='Breadboard'?clamp(scale()*.048,1,3):clamp(scale()*.075,2,5),p.type==='Breadboard'?'#4d5552':'#b6c9c1');
-      if(p.profile && scale()>(p.pins.length>45?62:32)) label(pin.name,at.x,at.y+(pin.z>0?-7:11),'#effaf6',p.pins.length>45?6:8);
+      if (!p.profile) {
+        dot(at,p.type==='Breadboard'?clamp(scale()*.048,1,3):clamp(scale()*.075,2,5),p.type==='Breadboard'?'#4d5552':'#b6c9c1');
+      } else if (scale()>=42 && (pin.style==='socket'||Math.abs(pin.z)>p.profile.h/2-.3)) {
+        const onWideEnd=p.profile.mark==='MEGA 2560' && pin.x>4.5;
+        const x=pin.x+(onWideEnd?(pin.x>4.8?.18:-.18):0);
+        const z=pin.z+(onWideEnd?0:pin.z>0?-.25:.25);
+        boardText(p,pin.name,x,pcbTop+.025,z,pin.name.length>3?.082:.117,'#e8f3ea');
+      }
     }
     if(p.type==='Breadboard'){
       for(let j=0;j<4;j++){
@@ -257,9 +273,11 @@ function drawWire(a,b,color,preview=false){
 const repaint=()=>{if(!frame)frame=requestAnimationFrame(draw);};
 new ResizeObserver(()=>{
   const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2);
-  width=r.width;height=r.height;canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);repaint();
+  const first=width===0;
+  width=r.width;height=r.height;canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(first)fitCircuit();repaint();
 }).observe(canvas);
-function level(p,name){return pinLevels.get(p.id+':'+name);}
+const portKey = (p,signal)=>p.id+':'+signal;
+function level(p,signal){return pinLevels.get(portKey(p,signal));}
 let nets=null;
 function electrical(){
   if(nets)return nets;
@@ -284,11 +302,17 @@ function electrical(){
   };
   for(const p of parts){
     if(p.profile){
+      const seen=new Set();
       for(const pin of p.pins){
-        if(pin.name==='GND')sources.push([node(pin),0,.05]);
-        else if(pin.name==='5V'||pin.name==='3V3')sources.push([node(pin),p.profile.v,.05]);
-        else if(pinModes.get(pin.key)==='OUTPUT')sources.push([node(pin),p.profile.v*(pinLevels.get(pin.key)||0),25]);
-        else if(pinModes.get(pin.key)==='INPUT_PULLUP')sources.push([node(pin),p.profile.v,30000]);
+        if(seen.has(pin.net))continue;
+        seen.add(pin.net);
+        const key=portKey(p,pin.net);
+        if(pin.net==='GND')sources.push([node(pin),0,.05]);
+        else if(pin.net==='3V3')sources.push([node(pin),3.3,.05]);
+        else if(['5V','VBUS','VSYS'].includes(pin.net))sources.push([node(pin),5,.05]);
+        else if(pin.net==='IOREF')sources.push([node(pin),p.profile.v,.05]);
+        else if(pinModes.get(key)==='OUTPUT')sources.push([node(pin),p.profile.v*(pinLevels.get(key)||0),25]);
+        else if(pinModes.get(key)==='INPUT_PULLUP')sources.push([node(pin),p.profile.v,30000]);
       }
     }else if(p.type==='Resistor')resistors.push([node(p.pins[0]),node(p.pins[1]),p.value]);
     else if(p.type==='LED')diodes.push(p.pins.map(node));
@@ -338,8 +362,11 @@ function brightness(p){
   const read=electrical(),[a,b]=p.pins.map(read);
   return clamp((a.v-b.v-1.8)/20/.012,0,1);
 }
+function pinLabel(pin){
+  return /^\d+$/.test(pin.net)&&pin.name!==pin.net ? pin.name+' (pin '+pin.net+')' : pin.name;
+}
 function setHint(message){$('hint').textContent=message;}
-const defaultHint='Drag parts into breadboard holes · Drag background to orbit · Scroll to zoom';
+const defaultHint='Drag parts into breadboard holes · Shift-drag to pan · Scroll to zoom';
 function setWiring(on){
   wired=on;origin=null;hover=null;$('wire').setAttribute('aria-pressed',String(on));
   canvas.style.cursor=on?'crosshair':'';
@@ -357,7 +384,7 @@ function select(p){
   const el=$('inspect');el.replaceChildren();
   if(!p){el.textContent='Select a component to inspect it.';repaint();return;}
   el.append(p.type+' #'+p.id);
-  if(p.profile)el.append(' · '+p.profile.v+' V logic');
+  if(p.profile)el.append(' · '+p.profile.model+' · '+p.profile.v+' V logic');
   if(p.mount)el.append(' · '+p.mount.holes.map(hole=>hole.name).join(', '));
   if(p.type==='Button'){
     const b=document.createElement('button');b.textContent=p.down?'Release':'Press';b.setAttribute('aria-pressed',String(p.down));
@@ -375,17 +402,44 @@ function select(p){
   }
   repaint();
 }
+function footprint(type){
+  const board=boards[type];
+  return board?[board.w,board.h]:type==='Breadboard'?[7,6.22]:[2,1.3];
+}
 function createPart(type){
-  const free=(x,z)=>parts.every(p=>Math.abs(p.x-x)>((p.profile?.w??(p.type==='Breadboard'?7:2))+(boards[type]?.w??(type==='Breadboard'?7:2)))/2+.2||Math.abs(p.z-z)>((p.profile?.h??(p.type==='Breadboard'?6.22:1.3))+(boards[type]?.h??(type==='Breadboard'?4.9:1.3)))/2+.2);
+  const [w,h]=footprint(type);
+  const free=(x,z)=>parts.every(p=>{
+    const [pw,ph]=footprint(p.type), c=Math.abs(Math.cos(p.r)), s=Math.abs(Math.sin(p.r));
+    return Math.abs(p.x-x)>(pw*c+ph*s+w)/2+.25 || Math.abs(p.z-z)>(pw*s+ph*c+h)/2+.25;
+  });
   const slots=[[0,0],[-2,3],[2,3],[-2,-3],[2,-3],[-5,0],[5,0],[0,5],[0,-5]];
-  const [x,z]=slots.find(pt=>free(...pt))??slots[(nextId-1)%slots.length];
-  select(add(type,x,z));refreshTargets();changed();
+  for (let z=-14;z<=14;z+=2) for (let x=-14;x<=14;x+=2) slots.push([x,z]);
+  slots.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
+  const [x,z]=slots.find(pt=>free(...pt))??[0,0];
+  const part=add(type,x,z);
+  select(part);refreshTargets();changed();
+  if (bounds([part]).some(({x,y})=>x<16||x>width-16||y<50||y>height-52)) fitCircuit();
+}
+function bounds(items){
+  return items.flatMap(p=>{
+    const [w,h]=footprint(p.type), height=p.profile?1.18:.66;
+    return [-1,1].flatMap(x=>[-1,1].flatMap(z=>[0,height].map(y=>project(world(p,x*w/2,y,z*h/2)))));
+  });
+}
+function fitCircuit(){
+  if(!parts.length||!width||!height)return;
+  const points=bounds(parts);
+  const left=Math.min(...points.map(p=>p.x)), right=Math.max(...points.map(p=>p.x));
+  const top=Math.min(...points.map(p=>p.y)), bottom=Math.max(...points.map(p=>p.y));
+  [centerX,centerZ]=unproject((left+right)/2,(top+bottom)/2);
+  zoom=clamp(zoom*Math.min((width-36)/Math.max(1,right-left),(height-124)/Math.max(1,bottom-top),1),.29,3.8);
+  repaint();
 }
 function removeSelected(){
   if(!selected)return;
   if(selected===target){stop();target=parts.find(p=>p!==selected&&p.profile)??null;}
   for(let i=wires.length-1;i>=0;i--)if(wires[i].a.p===selected||wires[i].b.p===selected)wires.splice(i,1);
-  for(const pin of selected.pins){pinModes.delete(pin.key);pinLevels.delete(pin.key);}
+  if(selected.profile)for(const pin of selected.pins){const key=portKey(selected,pin.net);pinModes.delete(key);pinLevels.delete(key);}
   for(const p of parts)if(p.mount?.board===selected)seat(p,null);
   parts.splice(parts.indexOf(selected),1);
   setWiring(false);select(null);refreshTargets();changed();
@@ -397,10 +451,10 @@ function rotate(){
     const r=selected.r+Math.PI/2, mount=mountingAt(selected,selected.x,selected.z,r);
     if(mount?.board===selected.mount.board)seat(selected,mount);
     else {setHint('There is no room to rotate here. Move the part first.');return;}
-  }else selected.r+=Math.PI/2;
+  }else selected.r+=selected.profile?Math.PI/4:Math.PI/2;
   select(selected);changed();
 }
-function resetCamera(){yaw=.18;tilt=.76;zoom=1;repaint();}
+function resetCamera(){yaw=.18;tilt=.76;zoom=1;centerX=0;centerZ=0;fitCircuit();repaint();}
 function coords(e){const b=canvas.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top];}
 function nearest(x,y){
   let best=null,dist=12;
@@ -424,7 +478,7 @@ canvas.addEventListener('pointerdown',e=>{
   const [x,y]=coords(e),pin=nearest(x,y);
   if(wired&&e.button===0){
     if(!pin)return;
-    if(!origin){origin=pin;setHint(pin.p.type+' · '+pin.name+' selected. Click the second endpoint.');}
+    if(!origin){origin=pin;setHint(pin.p.type+' · '+pinLabel(pin)+' selected. Click the second endpoint.');}
     else if(origin!==pin){
       if(!wires.some(w=>(w.a===origin&&w.b===pin)||(w.b===origin&&w.a===pin)))wires.push({a:origin,b:pin,color:$('color').value});
       origin=null;setHint('Wire connected. Choose another endpoint or press Esc to exit.');changed();
@@ -433,7 +487,7 @@ canvas.addEventListener('pointerdown',e=>{
   }
   const p=e.button===0&&!e.shiftKey?(bodyAt(x,y)??pin?.p):null;
   if(p)select(p);else if(e.button===0&&!e.shiftKey)select(null);
-  drag={p,x,y,at:unproject(x,y),px:p?.x,pz:p?.z,id:e.pointerId};
+  drag={p,pan:e.shiftKey,x,y,at:unproject(x,y),px:p?.x,pz:p?.z,id:e.pointerId};
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove',e=>{
@@ -456,11 +510,12 @@ canvas.addEventListener('pointermove',e=>{
       }
       drag.moved=true;
     }
+    else if(drag.pan){const [u,v]=unproject(x,y);centerX+=drag.at[0]-u;centerZ+=drag.at[1]-v;}
     else{yaw+=(x-drag.x)*.01;tilt=clamp(tilt+(y-drag.y)*.009,.24,Math.PI/2);drag.x=x;drag.y=y;}
   }else{
     hover=nearest(x,y);
-    if(hover)setHint(hover.p.type+' #'+hover.p.id+' · '+hover.name+(wired&&origin?' · click to connect':wired?' · click to start wire':''));
-    else if(origin)setHint(origin.p.type+' · '+origin.name+' selected. Click the second endpoint.');
+    if(hover)setHint(hover.p.type+' #'+hover.p.id+' · '+pinLabel(hover)+(wired&&origin?' · click to connect':wired?' · click to start wire':''));
+    else if(origin)setHint(origin.p.type+' · '+pinLabel(origin)+' selected. Click the second endpoint.');
     else setHint(wired?'Click a pin or breadboard hole to start a wire.':defaultHint);
   }
   repaint();
@@ -475,7 +530,7 @@ function endDrag(e){
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endDrag);
 canvas.addEventListener('pointerleave',()=>{hover=null;repaint();});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.46,3.8);repaint();},{passive:false});
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.29,3.8);repaint();},{passive:false});
 document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>createPart(b.dataset.add));
 $('board').onchange=e=>{if(e.target.value)createPart(e.target.value);e.target.value='';};
 $('target').onchange=e=>{stop();target=parts.find(p=>p.id===Number(e.target.value));};
@@ -626,30 +681,60 @@ function appendLog(value,newline=true){
 function runtime(board,program){
   const begin=performance.now(),profile=board.profile;
   const scopes=[new Map(Object.entries({HIGH:1,LOW:0,OUTPUT:'OUTPUT',INPUT:'INPUT',INPUT_PULLUP:'INPUT_PULLUP',LED_BUILTIN:profile.led,true:1,false:0}))];
-  const analog=Array.isArray(profile.a)?profile.a:range(profile.a).map(i=>'A'+i);
-  analog.forEach((pin,i)=>scopes[0].set('A'+i,pin));
+  profile.analog.forEach((pin,i)=>scopes[0].set('A'+i,profile.analogNumbers?'A'+i:pin));
   const find=n=>[...scopes].reverse().find(scope=>scope.has(n));
   const read=n=>{const s=find(n);if(!s)throw new Error('Unknown variable '+n);return s.get(n);};
   const write=(n,v)=>{const s=find(n);if(!s)throw new Error('Unknown variable '+n);s.set(n,v);return v;};
-  const port=n=>{if(board.type==='Raspberry Pi Pico'&&Number(n)===25)return {name:'25',key:board.id+':25'};const pin=board.pins.find(pin=>pin.name===String(n));if(!pin||['GND','5V','3V3'].includes(pin.name))throw new Error('Pin '+n+' is unavailable on '+board.type);return pin;};
-  const output=n=>{const pin=port(n);if(profile.inputOnly?.includes(Number(n)))throw new Error('Pin '+n+' is input only');return pin;};
-  const voltage=n=>electrical()(port(n)).v;
+  const signalFor=n=>{
+    const name=String(n);
+    if(/^A\d+$/.test(name))return String(profile.analog[Number(name.slice(1))]);
+    const alias=profile.aliases?.indexOf(Number(n))??-1;
+    return alias>=0?'A'+alias:name;
+  };
+  const port=n=>{
+    if(n===null)throw new Error(board.type+' has no GPIO-driven built-in LED. Choose an exposed GPIO and wire an external LED.');
+    const signal=signalFor(n);
+    if(!profile.ports.has(signal))throw new Error('Pin '+n+' is unavailable on '+board.type);
+    return signal;
+  };
+  const output=n=>{
+    const signal=port(n);
+    if(profile.inputOnly?.includes(signal)||profile.inputOnly?.includes(Number(signal))){
+      throw new Error('Pin '+n+' is input only');
+    }
+    return signal;
+  };
+  const voltage=signal=>{
+    const terminal=board.pins.find(pin=>pin.net===signal);
+    return terminal?electrical()(terminal).v:level(board,signal)*profile.v;
+  };
   const started=()=>Math.floor(performance.now()-begin);
   let serial=false;
   const print=(value,newline)=>{if(serial)appendLog(value,newline);return 0;};
   const api={
-    pinMode(n,mode){if(!['INPUT','INPUT_PULLUP','OUTPUT'].includes(mode))throw new Error('Unknown pin mode '+mode);const pin=mode==='OUTPUT'?output(n):port(n);pinModes.set(pin.key,mode);changed();return 0;},
-    digitalWrite(n,val){const pin=output(n);if(pinModes.get(pin.key)==='OUTPUT')pinLevels.set(pin.key,val?1:0);else pinModes.set(pin.key,val?'INPUT_PULLUP':'INPUT');changed();return 0;},
-    digitalRead:n=>voltage(n)>=profile.v*.55?1:0,
+    pinMode(n,mode){
+      if(!['INPUT','INPUT_PULLUP','OUTPUT'].includes(mode))throw new Error('Unknown pin mode '+mode);
+      const signal=mode==='OUTPUT'?output(n):port(n);
+      pinModes.set(portKey(board,signal),mode);changed();return 0;
+    },
+    digitalWrite(n,val){
+      const key=portKey(board,output(n));
+      if(pinModes.get(key)==='OUTPUT')pinLevels.set(key,val?1:0);
+      else pinModes.set(key,val?'INPUT_PULLUP':'INPUT');
+      changed();return 0;
+    },
+    digitalRead:n=>voltage(port(n))>=profile.v*.55?1:0,
     analogRead(n){
-      if(typeof n==='number'&&!Array.isArray(profile.a))n='A'+n;
-      if(!analog.includes(n))throw new Error('Pin '+n+' has no analog input on '+board.type);
-      return Math.round(clamp(num(voltage(n))/profile.v,0,1)*(profile.max??1023));
+      if(typeof n==='number'&&profile.analogNumbers&&n>=0&&n<profile.analog.length)n='A'+n;
+      const signal=port(n);
+      if(!profile.analog.some(pin=>String(pin)===signal))throw new Error('Pin '+n+' has no analog input on '+board.type);
+      return Math.round(clamp(num(voltage(signal))/profile.v,0,1)*(profile.max??1023));
     },
     analogWrite(n,val){
-      const pin=output(n);pinModes.set(pin.key,'OUTPUT');
+      const signal=output(n),key=portKey(board,signal);
+      pinModes.set(key,'OUTPUT');
       const duty=clamp(num(val),0,255)/255;
-      pinLevels.set(pin.key,profile.pwm.includes(Number(n))?duty:Number(duty>=.5));changed();return 0;
+      pinLevels.set(key,profile.pwm.includes(Number(signal))?duty:Number(duty>=.5));changed();return 0;
     },
     millis:started,micros:()=>Math.floor((performance.now()-begin)*1000),
     'Serial.begin':()=>{serial=true;return 0;},
@@ -768,12 +853,20 @@ code.addEventListener('keydown',e=>{
   if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();code.setRangeText('  ',code.selectionStart,code.selectionEnd,'end');updateLines();}
   if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();run();}
 });
-$('example').onchange=e=>{if(e.target.value){code.value=examples[e.target.value];code.scrollTop=0;updateLines();}e.target.value='';};
-add('Uno R3',-3.65,-.52);
+$('example').onchange=e=>{
+  const example=e.target.value;
+  if(!example)return;
+  code.value=examples[example];
+  if(target?.profile.led===null && example!=='analog'){
+    code.value='// Wire GPIO 4 through a 220 ohm resistor and an LED to GND.\n'+code.value.replaceAll('LED_BUILTIN','4');
+  }
+  code.scrollTop=0;updateLines();e.target.value='';
+};
+add('Uno R3',-3.91,-.52);
 const breadboard=add('Breadboard',3,-.25);
 const led=add('LED',3.195,.725),resistor=add('Resistor',2.22,.335);
 const board=target;
-const findPin=(p,name)=>p.pins.find(pin=>pin.name===name);
+const findPin=(p,name)=>p.pins.find(pin=>pin.name===name||pin.net===name);
 seat(led,mountingAt(led,led.x,led.z));
 seat(resistor,mountingAt(resistor,resistor.x,resistor.z));
 wires.push(
